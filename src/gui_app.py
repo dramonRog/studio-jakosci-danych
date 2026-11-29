@@ -45,6 +45,14 @@ class DataQualityApp(ttk.Frame):
         )
         self.load_button.pack(side="left")
 
+        self.clear_button = ttk.Button(
+            top,
+            text="Wyczyść sesję",
+            state="disabled",
+            command=self._on_clear_session_clicked,
+        )
+        self.clear_button.pack(side="left", padx=(8, 0))
+
         self.file_label = ttk.Label(top, text="Brak wczytanego pliku")
         self.file_label.pack(side="left", padx=(12, 0))
 
@@ -183,10 +191,18 @@ class DataQualityApp(ttk.Frame):
             or str(self.state.session.current[name].dtype) == "string"
         ]
 
+    def _reset_parameter_selections(self) -> None:
+        """Czyści wybory parametrów po zmianie zbioru / sesji."""
+        self.chart_type.set("histogram")
+        for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
+            combo.configure(values=())
+            combo.set("")
+
     def _set_controls_state(self, loaded: bool) -> None:
         self.chart_type.configure(state="readonly" if loaded else "disabled")
         self.refresh_button.configure(state="normal" if loaded else "disabled")
         self.plot_button.configure(state="normal" if loaded else "disabled")
+        self.clear_button.configure(state="normal" if loaded else "disabled")
         if not loaded:
             for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
                 combo.configure(state="disabled", values=())
@@ -211,7 +227,6 @@ class DataQualityApp(ttk.Frame):
         chart = self.chart_type.get().strip().lower() or "histogram"
         numeric = self._numeric_columns()
         categorical = self._categorical_columns()
-        # dla box "by" używamy też kolumn obiektowych / o małej kardynalności
         all_cols = [str(c) for c in self.state.session.current.columns]
 
         if chart == "histogram":
@@ -238,7 +253,6 @@ class DataQualityApp(ttk.Frame):
                 text="Box: kolumna numeryczna; By opcjonalnie (grupowanie)."
             )
         elif chart == "bar":
-            # preferuj kategoryczne; jeśli brak, pokaż wszystkie
             bar_cols = categorical or all_cols
             self._set_combo(self.column_combo, bar_cols, enabled=True)
             self._set_combo(self.x_combo, [], enabled=False)
@@ -248,6 +262,36 @@ class DataQualityApp(ttk.Frame):
         else:
             self.hint_label.config(text="Nieznany typ wykresu.")
 
+    def refresh_controls(self, *, reset_params: bool = False) -> None:
+        """
+        Synchronizuje GUI ze stanem sesji.
+        Wywoływane po wczytaniu nowego CSV, clear oraz refresh profilu.
+        """
+        loaded = self.state.session is not None
+
+        if self.state.loaded_path is not None:
+            self.file_label.config(text=f"Wybrano: {self.state.loaded_path}")
+        else:
+            self.file_label.config(text="Brak wczytanego pliku")
+
+        self._set_controls_state(loaded=loaded)
+
+        if not loaded:
+            self._replace_text(
+                self.summary_text,
+                "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.",
+            )
+            self._clear_profile_tree()
+            self._reset_parameter_selections()
+            self.chart_type.configure(state="disabled")
+            return
+
+        if reset_params:
+            self._reset_parameter_selections()
+
+        self._update_column_selectors()
+        self._render_profile()
+
     def _on_chart_type_changed(self, _event=None) -> None:
         if self.state.session is None:
             return
@@ -255,6 +299,13 @@ class DataQualityApp(ttk.Frame):
         self.status_label.config(
             text=f"Stan: typ wykresu = {self.chart_type.get()}"
         )
+
+    def _on_clear_session_clicked(self) -> None:
+        self.state.session = None
+        self.state.loaded_path = None
+        self.refresh_controls(reset_params=True)
+        self.status_label.config(text="Stan: sesja wyczyszczona")
+
 
     def _validate_selected_params(self) -> tuple[bool, str]:
         if self.state.session is None:
@@ -358,9 +409,9 @@ class DataQualityApp(ttk.Frame):
                 "Najpierw wczytaj plik CSV, aby odświeżyć profil.",
             )
             return
-        self._render_profile()
-        self._update_column_selectors()
-        self.status_label.config(text="Stan: profil odświeżony")
+        # Bez reset_params: zachowaj typ wykresu, ale przebuduj listy kolumn
+        self.refresh_controls(reset_params=False)
+        self.status_label.config(text="Stan: profil i kontrolki odświeżone")
 
     def _load_session_from_path(self, path: Path) -> DataSession:
         return DataSession.from_csv(path)
@@ -375,6 +426,7 @@ class DataQualityApp(ttk.Frame):
             return
 
         path = Path(path_str)
+        previous_path = self.state.loaded_path
         try:
             session = self._load_session_from_path(path)
         except UnicodeDecodeError:
@@ -399,14 +451,17 @@ class DataQualityApp(ttk.Frame):
             self.status_label.config(text="Stan: błąd wczytywania")
             return
 
+        # Nowy zbiór zawsze nadpisuje stan i odświeża kontrolki
         self.state.session = session
         self.state.loaded_path = path
-        self.file_label.config(text=f"Wybrano: {path}")
-        self.status_label.config(text="Stan: plik wczytany poprawnie")
-        self.chart_type.set("histogram")
-        self._set_controls_state(loaded=True)
-        self._update_column_selectors()
-        self._render_profile()
+        self.refresh_controls(reset_params=True)
+
+        if previous_path is not None and previous_path != path:
+            self.status_label.config(
+                text=f"Stan: zmieniono zbiór ({previous_path.name} → {path.name})"
+            )
+        else:
+            self.status_label.config(text="Stan: plik wczytany poprawnie")
 
 
 def run_gui() -> None:
