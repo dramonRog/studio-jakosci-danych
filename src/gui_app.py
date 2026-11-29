@@ -5,6 +5,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import pandas as pd
+
 from src.session import DataSession
 
 
@@ -99,6 +101,8 @@ class DataQualityApp(ttk.Frame):
             state="readonly",
             values=("histogram", "scatter", "box", "bar"),
         )
+        self.chart_type.set("histogram")
+        self.chart_type.bind("<<ComboboxSelected>>", self._on_chart_type_changed)
         self.chart_type.grid(row=0, column=1, sticky="ew", pady=4)
 
         ttk.Label(right, text="Kolumna:").grid(row=1, column=0, sticky="w", pady=4)
@@ -119,6 +123,13 @@ class DataQualityApp(ttk.Frame):
         self.by_combo = ttk.Combobox(right, state="disabled")
         self.by_combo.grid(row=4, column=1, sticky="ew", pady=4)
 
+        self.hint_label = ttk.Label(
+            right,
+            text="Wybierz typ wykresu, aby zobaczyć dozwolone kolumny.",
+            wraplength=280,
+        )
+        self.hint_label.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
         self.refresh_button = ttk.Button(
             right,
             text="Odśwież profil",
@@ -128,9 +139,13 @@ class DataQualityApp(ttk.Frame):
         self.refresh_button.grid(
             row=6, column=0, columnspan=2, sticky="ew", pady=(12, 4)
         )
-        ttk.Button(right, text="Rysuj wykres", state="disabled").grid(
-            row=7, column=0, columnspan=2, sticky="ew", pady=4
+        self.plot_button = ttk.Button(
+            right,
+            text="Sprawdź parametry",
+            state="disabled",
+            command=self._on_validate_params_clicked,
         )
+        self.plot_button.grid(row=7, column=0, columnspan=2, sticky="ew", pady=4)
 
     def _set_initial_text(self) -> None:
         self.summary_text.insert("1.0", "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.")
@@ -146,32 +161,165 @@ class DataQualityApp(ttk.Frame):
         widget.insert("1.0", content)
         widget.config(state="normal")
 
+    def _numeric_columns(self) -> list[str]:
+        if self.state.session is None:
+            return []
+        cols: list[str] = []
+        for name in self.state.session.current.columns:
+            series = pd.to_numeric(self.state.session.current[name], errors="coerce")
+            if series.notna().any():
+                cols.append(str(name))
+        return cols
+
+    def _categorical_columns(self) -> list[str]:
+        if self.state.session is None:
+            return []
+        numeric = set(self._numeric_columns())
+        return [
+            str(name)
+            for name in self.state.session.current.columns
+            if str(name) not in numeric
+            or self.state.session.current[name].dtype == object
+            or str(self.state.session.current[name].dtype) == "string"
+        ]
+
     def _set_controls_state(self, loaded: bool) -> None:
-        state = "readonly" if loaded else "disabled"
-        self.column_combo.configure(state=state)
-        self.x_combo.configure(state=state)
-        self.y_combo.configure(state=state)
-        self.by_combo.configure(state=state)
+        self.chart_type.configure(state="readonly" if loaded else "disabled")
         self.refresh_button.configure(state="normal" if loaded else "disabled")
+        self.plot_button.configure(state="normal" if loaded else "disabled")
+        if not loaded:
+            for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
+                combo.configure(state="disabled", values=())
+                combo.set("")
+            self.hint_label.config(
+                text="Wczytaj CSV, aby wybrać poprawne kolumny dla wykresu."
+            )
+
+    def _set_combo(self, combo: ttk.Combobox, values: list[str], enabled: bool) -> None:
+        if not enabled:
+            combo.configure(state="disabled", values=())
+            combo.set("")
+            return
+        combo.configure(state="readonly", values=values)
+        combo.set(values[0] if values else "")
 
     def _update_column_selectors(self) -> None:
         if self.state.session is None:
-            self.column_combo.configure(values=())
-            self.x_combo.configure(values=())
-            self.y_combo.configure(values=())
-            self.by_combo.configure(values=())
+            self._set_controls_state(loaded=False)
             return
 
-        cols = list(self.state.session.current.columns)
-        self.column_combo.configure(values=cols)
-        self.x_combo.configure(values=cols)
-        self.y_combo.configure(values=cols)
-        self.by_combo.configure(values=cols)
+        chart = self.chart_type.get().strip().lower() or "histogram"
+        numeric = self._numeric_columns()
+        categorical = self._categorical_columns()
+        # dla box "by" używamy też kolumn obiektowych / o małej kardynalności
+        all_cols = [str(c) for c in self.state.session.current.columns]
 
-        self.column_combo.set(cols[0] if cols else "")
-        self.x_combo.set(cols[0] if cols else "")
-        self.y_combo.set(cols[1] if len(cols) > 1 else (cols[0] if cols else ""))
-        self.by_combo.set("")
+        if chart == "histogram":
+            self._set_combo(self.column_combo, numeric, enabled=True)
+            self._set_combo(self.x_combo, [], enabled=False)
+            self._set_combo(self.y_combo, [], enabled=False)
+            self._set_combo(self.by_combo, [], enabled=False)
+            self.hint_label.config(text="Histogram: wybierz kolumnę numeryczną.")
+        elif chart == "scatter":
+            self._set_combo(self.column_combo, [], enabled=False)
+            self._set_combo(self.x_combo, numeric, enabled=True)
+            self._set_combo(self.y_combo, numeric, enabled=True)
+            self._set_combo(self.by_combo, [], enabled=False)
+            if len(numeric) >= 2:
+                self.y_combo.set(numeric[1])
+            self.hint_label.config(text="Scatter: obie osie muszą być numeryczne.")
+        elif chart == "box":
+            self._set_combo(self.column_combo, numeric, enabled=True)
+            self._set_combo(self.x_combo, [], enabled=False)
+            self._set_combo(self.y_combo, [], enabled=False)
+            self._set_combo(self.by_combo, all_cols, enabled=True)
+            self.by_combo.set("")
+            self.hint_label.config(
+                text="Box: kolumna numeryczna; By opcjonalnie (grupowanie)."
+            )
+        elif chart == "bar":
+            # preferuj kategoryczne; jeśli brak, pokaż wszystkie
+            bar_cols = categorical or all_cols
+            self._set_combo(self.column_combo, bar_cols, enabled=True)
+            self._set_combo(self.x_combo, [], enabled=False)
+            self._set_combo(self.y_combo, [], enabled=False)
+            self._set_combo(self.by_combo, [], enabled=False)
+            self.hint_label.config(text="Bar: wybierz kolumnę kategoryczną.")
+        else:
+            self.hint_label.config(text="Nieznany typ wykresu.")
+
+    def _on_chart_type_changed(self, _event=None) -> None:
+        if self.state.session is None:
+            return
+        self._update_column_selectors()
+        self.status_label.config(
+            text=f"Stan: typ wykresu = {self.chart_type.get()}"
+        )
+
+    def _validate_selected_params(self) -> tuple[bool, str]:
+        if self.state.session is None:
+            return False, "Najpierw wczytaj plik CSV."
+
+        chart = self.chart_type.get().strip().lower()
+        numeric = set(self._numeric_columns())
+        categorical = set(self._categorical_columns())
+
+        if chart == "histogram":
+            column = self.column_combo.get().strip()
+            if not column:
+                return False, "Histogram wymaga wybranej kolumny."
+            if column not in numeric:
+                return False, f"Kolumna '{column}' nie jest numeryczna."
+            return True, f"OK: histogram({column})"
+
+        if chart == "scatter":
+            x = self.x_combo.get().strip()
+            y = self.y_combo.get().strip()
+            if not x or not y:
+                return False, "Scatter wymaga kolumn X oraz Y."
+            if x not in numeric or y not in numeric:
+                return False, "Scatter wymaga numerycznych X i Y."
+            return True, f"OK: scatter(x={x}, y={y})"
+
+        if chart == "box":
+            column = self.column_combo.get().strip()
+            by = self.by_combo.get().strip()
+            if not column:
+                return False, "Box wymaga kolumny numerycznej."
+            if column not in numeric:
+                return False, f"Kolumna '{column}' nie jest numeryczna."
+            if by and by not in self.state.session.current.columns:
+                return False, f"Kolumna grupująca '{by}' nie istnieje."
+            suffix = f", by={by}" if by else ""
+            return True, f"OK: box({column}{suffix})"
+
+        if chart == "bar":
+            column = self.column_combo.get().strip()
+            if not column:
+                return False, "Bar wymaga kolumny kategorycznej."
+            if column not in self.state.session.current.columns:
+                return False, f"Kolumna '{column}' nie istnieje."
+            # ostrzeżenie miękkie: numeryczna z dużą liczbą unikatów
+            if column in numeric and column not in categorical:
+                nunique = int(self.state.session.current[column].nunique(dropna=True))
+                if nunique > 30:
+                    return (
+                        False,
+                        f"Kolumna '{column}' wygląda na ciągłą ({nunique} unikalnych). "
+                        "Wybierz kolumnę kategoryczną.",
+                    )
+            return True, f"OK: bar({column})"
+
+        return False, f"Nieobsługiwany typ wykresu: {chart!r}"
+
+    def _on_validate_params_clicked(self) -> None:
+        ok, message = self._validate_selected_params()
+        if ok:
+            messagebox.showinfo("Parametry poprawne", message)
+            self.status_label.config(text=f"Stan: {message}")
+        else:
+            messagebox.showwarning("Niepoprawne parametry", message)
+            self.status_label.config(text="Stan: niepoprawne parametry wykresu")
 
     def _render_profile(self) -> None:
         if self.state.session is None:
@@ -211,6 +359,7 @@ class DataQualityApp(ttk.Frame):
             )
             return
         self._render_profile()
+        self._update_column_selectors()
         self.status_label.config(text="Stan: profil odświeżony")
 
     def _load_session_from_path(self, path: Path) -> DataSession:
@@ -254,6 +403,7 @@ class DataQualityApp(ttk.Frame):
         self.state.loaded_path = path
         self.file_label.config(text=f"Wybrano: {path}")
         self.status_label.config(text="Stan: plik wczytany poprawnie")
+        self.chart_type.set("histogram")
         self._set_controls_state(loaded=True)
         self._update_column_selectors()
         self._render_profile()
