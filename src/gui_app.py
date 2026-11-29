@@ -28,6 +28,7 @@ class DataQualityApp(ttk.Frame):
 
         self._build_layout()
         self._set_initial_text()
+        self._set_controls_state(loaded=False)
 
     def _build_layout(self) -> None:
         self.pack(fill="both", expand=True)
@@ -59,8 +60,36 @@ class DataQualityApp(ttk.Frame):
         self.summary_text = tk.Text(left, height=8, wrap="word")
         self.summary_text.pack(fill="x", pady=(0, 8))
 
-        self.profile_text = tk.Text(left, wrap="none")
-        self.profile_text.pack(fill="both", expand=True)
+        profile_container = ttk.Frame(left)
+        profile_container.pack(fill="both", expand=True)
+
+        columns = ("column", "dtype", "missing", "missing_pct", "unique")
+        self.profile_tree = ttk.Treeview(
+            profile_container,
+            columns=columns,
+            show="headings",
+            height=15,
+        )
+        self.profile_tree.heading("column", text="column")
+        self.profile_tree.heading("dtype", text="dtype")
+        self.profile_tree.heading("missing", text="missing")
+        self.profile_tree.heading("missing_pct", text="missing_pct")
+        self.profile_tree.heading("unique", text="unique")
+        self.profile_tree.column("column", width=180, anchor="w")
+        self.profile_tree.column("dtype", width=120, anchor="w")
+        self.profile_tree.column("missing", width=80, anchor="center")
+        self.profile_tree.column("missing_pct", width=100, anchor="center")
+        self.profile_tree.column("unique", width=80, anchor="center")
+
+        y_scroll = ttk.Scrollbar(
+            profile_container,
+            orient="vertical",
+            command=self.profile_tree.yview,
+        )
+        self.profile_tree.configure(yscrollcommand=y_scroll.set)
+
+        self.profile_tree.pack(side="left", fill="both", expand=True)
+        y_scroll.pack(side="right", fill="y")
 
         right.grid_columnconfigure(1, weight=1)
 
@@ -90,7 +119,13 @@ class DataQualityApp(ttk.Frame):
         self.by_combo = ttk.Combobox(right, state="disabled")
         self.by_combo.grid(row=4, column=1, sticky="ew", pady=4)
 
-        ttk.Button(right, text="Odśwież profil", state="disabled").grid(
+        self.refresh_button = ttk.Button(
+            right,
+            text="Odśwież profil",
+            state="disabled",
+            command=self._on_refresh_profile_clicked,
+        )
+        self.refresh_button.grid(
             row=6, column=0, columnspan=2, sticky="ew", pady=(12, 4)
         )
         ttk.Button(right, text="Rysuj wykres", state="disabled").grid(
@@ -99,16 +134,44 @@ class DataQualityApp(ttk.Frame):
 
     def _set_initial_text(self) -> None:
         self.summary_text.insert("1.0", "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.")
-        self.profile_text.insert(
-            "1.0",
-            "Tutaj pojawi się profil kolumn (dtype, missing, missing_pct, unique).",
-        )
+        self._clear_profile_tree()
+
+    def _clear_profile_tree(self) -> None:
+        for item in self.profile_tree.get_children():
+            self.profile_tree.delete(item)
 
     def _replace_text(self, widget: tk.Text, content: str) -> None:
         widget.config(state="normal")
         widget.delete("1.0", tk.END)
         widget.insert("1.0", content)
         widget.config(state="normal")
+
+    def _set_controls_state(self, loaded: bool) -> None:
+        state = "readonly" if loaded else "disabled"
+        self.column_combo.configure(state=state)
+        self.x_combo.configure(state=state)
+        self.y_combo.configure(state=state)
+        self.by_combo.configure(state=state)
+        self.refresh_button.configure(state="normal" if loaded else "disabled")
+
+    def _update_column_selectors(self) -> None:
+        if self.state.session is None:
+            self.column_combo.configure(values=())
+            self.x_combo.configure(values=())
+            self.y_combo.configure(values=())
+            self.by_combo.configure(values=())
+            return
+
+        cols = list(self.state.session.current.columns)
+        self.column_combo.configure(values=cols)
+        self.x_combo.configure(values=cols)
+        self.y_combo.configure(values=cols)
+        self.by_combo.configure(values=cols)
+
+        self.column_combo.set(cols[0] if cols else "")
+        self.x_combo.set(cols[0] if cols else "")
+        self.y_combo.set(cols[1] if len(cols) > 1 else (cols[0] if cols else ""))
+        self.by_combo.set("")
 
     def _render_profile(self) -> None:
         if self.state.session is None:
@@ -126,7 +189,29 @@ class DataQualityApp(ttk.Frame):
         ]
 
         self._replace_text(self.summary_text, "\n".join(summary_lines))
-        self._replace_text(self.profile_text, profile.to_string())
+        self._clear_profile_tree()
+        for index, row in profile.iterrows():
+            self.profile_tree.insert(
+                "",
+                "end",
+                values=(
+                    str(index),
+                    row["dtype"],
+                    int(row["missing"]),
+                    float(row["missing_pct"]),
+                    int(row["unique"]),
+                ),
+            )
+
+    def _on_refresh_profile_clicked(self) -> None:
+        if self.state.session is None:
+            messagebox.showwarning(
+                "Brak danych",
+                "Najpierw wczytaj plik CSV, aby odświeżyć profil.",
+            )
+            return
+        self._render_profile()
+        self.status_label.config(text="Stan: profil odświeżony")
 
     def _load_session_from_path(self, path: Path) -> DataSession:
         return DataSession.from_csv(path)
@@ -169,6 +254,8 @@ class DataQualityApp(ttk.Frame):
         self.state.loaded_path = path
         self.file_label.config(text=f"Wybrano: {path}")
         self.status_label.config(text="Stan: plik wczytany poprawnie")
+        self._set_controls_state(loaded=True)
+        self._update_column_selectors()
         self._render_profile()
 
 
