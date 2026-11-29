@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from src.session import DataSession
 
@@ -104,11 +104,34 @@ class DataQualityApp(ttk.Frame):
             "Tutaj pojawi się profil kolumn (dtype, missing, missing_pct, unique).",
         )
 
+    def _replace_text(self, widget: tk.Text, content: str) -> None:
+        widget.config(state="normal")
+        widget.delete("1.0", tk.END)
+        widget.insert("1.0", content)
+        widget.config(state="normal")
+
+    def _render_profile(self) -> None:
+        if self.state.session is None:
+            self._set_initial_text()
+            return
+
+        summary = self.state.session.summary()
+        profile = self.state.session.profile()
+
+        summary_lines = [
+            f"Plik: {self.state.loaded_path}",
+            f"Wiersze: {summary['rows']}",
+            f"Kolumny: {summary['columns']}",
+            f"Duplikaty: {summary['duplicate_rows']}",
+        ]
+
+        self._replace_text(self.summary_text, "\n".join(summary_lines))
+        self._replace_text(self.profile_text, profile.to_string())
+
+    def _load_session_from_path(self, path: Path) -> DataSession:
+        return DataSession.from_csv(path)
+
     def _on_load_csv_clicked(self) -> None:
-        """
-        Na tym etapie (commit 1) tylko wybór ścieżki + zapis w stanie.
-        Obsługa DataSession i błędów zostanie dodana w kolejnym commicie.
-        """
         path_str = filedialog.askopenfilename(
             title="Wybierz plik CSV",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
@@ -117,9 +140,36 @@ class DataQualityApp(ttk.Frame):
             self.status_label.config(text="Stan: anulowano wybór pliku")
             return
 
-        self.state.loaded_path = Path(path_str)
-        self.file_label.config(text=f"Wybrano: {self.state.loaded_path}")
-        self.status_label.config(text="Stan: plik wybrany (ładowanie w następnym etapie)")
+        path = Path(path_str)
+        try:
+            session = self._load_session_from_path(path)
+        except UnicodeDecodeError:
+            messagebox.showerror(
+                "Błąd wczytywania",
+                "Nie udało się odczytać pliku (problem z kodowaniem znaków).",
+            )
+            self.status_label.config(text="Stan: błąd kodowania pliku")
+            return
+        except ValueError as exc:
+            messagebox.showerror(
+                "Błąd danych",
+                f"Plik nie mógł zostać wczytany:\n{exc}",
+            )
+            self.status_label.config(text="Stan: niepoprawny plik CSV")
+            return
+        except Exception as exc:
+            messagebox.showerror(
+                "Nieoczekiwany błąd",
+                f"Wystąpił nieoczekiwany problem:\n{exc}",
+            )
+            self.status_label.config(text="Stan: błąd wczytywania")
+            return
+
+        self.state.session = session
+        self.state.loaded_path = path
+        self.file_label.config(text=f"Wybrano: {path}")
+        self.status_label.config(text="Stan: plik wczytany poprawnie")
+        self._render_profile()
 
 
 def run_gui() -> None:
