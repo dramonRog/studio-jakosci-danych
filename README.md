@@ -13,30 +13,32 @@ Aplikacja do analizy jakości danych CSV: od wczytania pliku, przez diagnozę i 
 
 ## Opis projektu
 
-1. Wczytanie CSV (separator przecinek lub średnik).
-2. Profil danych (rozmiar, typy, braki, duplikaty, unikalność, statystyki).
+1. Wczytanie CSV (separator przecinek lub średnik) z podglądem danych.
+2. Profil danych (rozmiar, typy, braki, duplikaty, unikalność, statystyki opisowe).
 3. Reguły jakości (zakres wartości, outliery metodą IQR).
-4. Czyszczenie z raportem liczby zmian i możliwością powrotu do danych surowych (`reset`).
+4. Czyszczenie (typy danych, braki, duplikaty, zakres, outliery) z raportem liczby zmian i możliwością powrotu do danych surowych (`reset`).
 5. Wykresy before/after oraz analiza korelacji.
-6. GUI: wczytanie, profil, wybór parametrów, podgląd wykresu, eksport CSV/PNG/PDF.
+6. GUI: wczytanie, profil, operacje czyszczenia, audit log, wykres w osobnym oknie, eksport CSV/PNG/PDF i raportu zmian.
 
-Zbiór referencyjny: celowo „brudna” próbka w stylu California Housing  
-(`data/raw/california_housing_dirty.csv`) - braki, duplikaty, wartości poza zakresem, outliery.
+Zbiór referencyjny (od prowadzącej): `data/raw/california_housing_projekt2.csv`  
+— 20 840 wierszy, 9 kolumn (MedInc, HouseAge, AveRooms, AveBedrms, Population, AveOccup, Latitude, Longitude, MedHouseVal). Zawiera wpisy tekstowe w kolumnach liczbowych („brak”, „?”, „error”, „--”…), 200 pełnych duplikatów, braki, wartości niemożliwe (ujemne, współrzędne poza Kalifornią, ekstremalne AveRooms/AveOccup) i outliery.
 
-Dodatkowe pliki testowe separatorów:
-- `data/test/sample_comma.csv`
-- `data/test/sample_semicolon.csv`
+Dodatkowe dane:
+- `data/raw/california_housing_dirty.csv` — mała próbka demonstracyjna (30 wierszy) z inną konwencją nazw kolumn
+- `data/test/` — małe pliki do testów: separatory `,`/`;`, typy i kolumna stała, wadliwy wiersz, kodowanie cp1250
 
 ## Struktura
 
 ```text
 studio-jakosci-danych/
 ├── src/
-│   ├── session.py      # DataSession: profil, czyszczenie, audit, reset
+│   ├── session.py      # DataSession: profil, typy, czyszczenie, audit, reset
+│   ├── pipeline.py     # profile zbiorów + domyślny pipeline (main.py i GUI)
+│   ├── report.py       # raport before/after + audit log
 │   ├── plots.py        # histogram/scatter/box/bar + korelacja
-│   └── gui_app.py      # Tkinter GUI + canvas + eksport
+│   └── gui_app.py      # Tkinter GUI + okno wykresu + eksport
 ├── tests/              # pytest
-├── data/raw/           # zbiór brudny
+├── data/raw/           # zbiór prowadzącej + próbka demonstracyjna
 ├── data/test/          # małe CSV testowe
 ├── output/             # cleaned.csv, figures/
 ├── reports/            # report.txt, test_matrix.md, ...
@@ -47,23 +49,55 @@ studio-jakosci-danych/
 
 ## Funkcje zrealizowane
 
-- `DataSession` (`raw` / `current` / `audit_log`) bez ukrytych globali
-- Wczytywanie CSV z autodetekcją separatora i kontrolą błędów
-- Profil: dtype, missing, missing_pct, unique + summary
-- Czyszczenie: duplikaty, ≥2 strategie braków, zakres, outliery IQR (oznaczanie)
-- Wykresy: histogram, scatter, box, bar + `build_figure(...)`
+- `DataSession` (`raw` / `current` / `audit_log`) bez ukrytych globali; dane surowe nigdy nie są modyfikowane
+- Wczytywanie CSV z autodetekcją separatora i kontrolą błędów (kodowanie, wadliwy wiersz, pusty plik)
+- Profil: rozmiar, dtype, rola kolumny, missing, missing_pct, unique, duplikaty, statystyki opisowe, podgląd pierwszych 100 wierszy
+- Typy danych: konwersja na float / Int64 / tekst / kategorię / datę; wartości błędne (np. „brak”, „?”) stają się brakami po potwierdzeniu
+- Kolumna przedziałów: podział kolumny liczbowej na N równych przedziałów (np. `HouseAge_group`) — kategoria do wykresu słupkowego i grupowania box plot
+- Czyszczenie: pełne duplikaty, 4 strategie braków (drop/mean/median/mode), reguła zakresu (report/remove/clip), outliery IQR z konfigurowalnym współczynnikiem (report/remove/mark)
+- Audit log: czas, parametry, wiersze przed/po, liczba usuniętych wierszy i zmienionych wartości; eksport raportu before/after
+- Wykresy: histogram, scatter, box, bar, heatmapa korelacji + `build_figure(...)`; blokada kolumn stałych, nieliczbowych i o zbyt wielu kategoriach
 - Korelacja Pearsona + notatka (korelacja ≠ przyczynowość)
-- GUI: profil Treeview, walidacja kolumn, `FigureCanvasTkAgg`, eksport CSV/PNG/PDF
+- GUI: zakładki operacji, synchronizacja wyboru kolumny, wykres w osobnym oknie (`FigureCanvasTkAgg` + pasek narzędzi z zapisem PNG/PDF/SVG), eksport CSV i raportu
 - Testy automatyczne (`pytest`) oraz macierz testów w `reports/`
+
+## Strategie czyszczenia
+
+| Operacja | Warianty | Kiedy stosować |
+|----------|----------|----------------|
+| Zmiana typu | float, Int64, tekst, kategoria, data | Liczby zapisane jako tekst; wartości błędne zamieniane na braki |
+| Duplikaty | usunięcie pełnych duplikatów | Identyczne rekordy z błędu eksportu/łączenia |
+| Braki | drop / mean / median / mode | drop — mało braków; median — dane skośne; mean — rozkład symetryczny; mode — kolumny tekstowe |
+| Zakres | report / remove / clip | Najpierw report; remove dla wartości niemożliwych; clip gdy wartość jest „ucięta” na granicy |
+| Outliery IQR | report / remove / mark | Domyślnie mark — wartość odstająca nie musi być błędem |
+| Przedziały | N równych przedziałów lub własne granice | Gdy wykres słupkowy / grupowanie potrzebuje kategorii, a zbiór ma tylko liczby |
+
+## Domyślny pipeline dla zbioru prowadzącej
+
+Kolejność: typy → duplikaty → zakres → braki → outliery → przedziały. Zakres jest przed brakami, żeby mediana nie była liczona z wartości niemożliwych.
+
+| Krok | Decyzja | Efekt (wiersze) |
+|------|---------|-----------------|
+| Typy | MedInc, HouseAge, Population, MedHouseVal → float; wpisy tekstowe stają się brakami (po 6 na kolumnę) | 20 840 |
+| Duplikaty | usunięcie pełnych duplikatów | −200 → 20 640 |
+| Zakres | report, potem remove: wartości ujemne, współrzędne poza Kalifornią, MedInc > 15.0001, HouseAge poza 1–52, AveRooms > 200, AveOccup > 1300, MedHouseVal > 5.00001 | −150 → 20 490 |
+| Braki | drop: MedHouseVal (zmienna objaśniana), Latitude, Longitude; mediana: pozostałe kolumny | −366 → 20 124 |
+| Outliery | IQR 1.5 dla MedInc, AveRooms, AveOccup — tylko oznaczenie `is_outlier_*` | 20 124 |
+| Przedziały | `HouseAge_group`: [0, 10], (10, 20], …, (40, 52] | 20 124 |
+
+Korelacja Pearsona MedInc–MedHouseVal: 0.565 przed → 0.685 po czyszczeniu.
+
+Pipeline rozpoznaje zbiór po nazwach kolumn (`src/pipeline.py`, `DatasetProfile`). Znane profile: zbiór prowadzącej i próbka demonstracyjna. Dla innych plików pipeline zgłasza komunikat, a operacje wybiera się ręcznie w GUI.
 
 ## Wykresy - dobór kolumn
 
-| Typ | Parametry | Przykład |
+| Typ | Parametry | Przykład (zbiór prowadzącej) |
 |-----|-----------|----------|
-| histogram | `column` (numeryczna) | `median_income` |
-| scatter | `x`, `y` (numeryczne) | `median_income` vs `median_house_value` |
-| box | `column` (+ opcjonalnie `by`) | `median_house_value` wg `ocean_proximity` |
-| bar | `column` (kategorie) | `ocean_proximity` |
+| histogram | `column` (numeryczna) | `MedInc` |
+| scatter | `x`, `y` (numeryczne) | `MedInc` vs `MedHouseVal` |
+| box | `column` (+ opcjonalnie `by`) | `MedHouseVal` wg `HouseAge_group` |
+| bar | `column` (kategorie) | `HouseAge_group` |
+| correlation | — (wszystkie kolumny liczbowe) | heatmapa Pearsona |
 
 Niepoprawny dobór kolumn kończy się komunikatem walidacji (GUI / `ValueError` w module plots).
 
@@ -80,14 +114,17 @@ pip install -r requirements.txt
 ### 1) Pipeline batch (czyszczenie + wykresy do plików)
 
 ```powershell
-python main.py
+python main.py                                           # zbiór prowadzącej (domyślnie)
+python main.py data/raw/california_housing_dirty.csv     # próbka demonstracyjna
 ```
 
-Powstają m.in.:
+Powstają:
 - `output/cleaned.csv`
-- `reports/report.txt`
-- `output/figures/*_before.png`, `*_after.png`
-- `output/figures/correlation_*.png`
+- `reports/report.txt` (before/after, statystyki, audit log, decyzje)
+- `output/figures/{histogram,scatter,box,bar}_{before,after}.png`
+- `output/figures/correlation_{before,after}.png`
+
+Przykład eksportu wykresu do PDF i SVG (zapis ikoną dyskietki w oknie wykresu): `output/figures/export_demo_histogram.pdf`, `export_demo_histogram.svg`.
 - `reports/correlation_notes.txt`
 
 ### 2) GUI
@@ -97,12 +134,13 @@ python run_gui.py
 ```
 
 Typowy przepływ:
-1. `Wczytaj CSV`
-2. Sprawdź profil
-3. Wybierz typ wykresu i kolumny → `Rysuj wykres`
-4. `Zapisz cleaned CSV` / `Eksportuj wykres (PNG|PDF)`
-5. Opcjonalnie wczytaj inny plik - kontrolki odświeżą się
-6. `Wyczyść sesję` - powrót do pustego stanu
+1. `Wczytaj CSV…`
+2. Panel „1. Dane i profil”: zakładki Kolumny / Statystyki / Podgląd danych
+3. Panel „2. Czyszczenie danych”: zakładki Typy danych (także kolumna przedziałów) / Braki i duplikaty / Zakres wartości / Outliery (IQR); każda operacja trafia do audit logu
+4. `Uruchom domyślny pipeline` — te same kroki co `main.py`; `Przywróć dane surowe` — powrót do stanu po wczytaniu bez restartu programu
+5. Panel „3. Wykres”: typ i kolumny → `Rysuj wykres` (osobne okno)
+6. `Zapisz dane do CSV…`, `Zapisz raport zmian…`; wykres — ikona dyskietki w oknie wykresu (PNG/PDF/SVG)
+7. `Zamknij zbiór` — powrót do pustego stanu
 
 ### 3) Testy automatyczne
 
@@ -110,7 +148,7 @@ Typowy przepływ:
 python -m pytest tests -q
 ```
 
-Oczekiwane: **16 passed**.
+Oczekiwane: **45 passed**.
 
 ## Dokumentacja testów / oddania
 
@@ -123,15 +161,16 @@ Oczekiwane: **16 passed**.
 
 ## Znane ograniczenia
 
-- Operacje czyszczenia w pełnym pipeline są dostępne przez `main.py`; GUI skupia się na wczytaniu, profilu, wykresie i eksporcie bieżącego `session.current`.
-- Eksport wykresu z GUI: PNG oraz PDF (SVG nie jest wymagane, skoro PDF spełnia warunek „PNG + PDF/SVG”).
-- Zbiór referencyjny w repo jest próbką demonstracyjną (nie oryginałem od prowadzącej) — logika działa też dla innych poprawnych CSV.
+- Domyślny pipeline działa tylko dla rozpoznanych zbiorów (zbiór prowadzącej, próbka demonstracyjna); dla innych plików operacje wybiera się ręcznie w GUI.
+- Bar i grupowanie box plot wymagają kolumny z maks. 30 wartościami; w surowym zbiorze prowadzącej takiej nie ma — trzeba utworzyć kolumnę przedziałów (lub uruchomić pipeline).
+- Podgląd danych pokazuje pierwsze 100 wierszy (pełne dane — eksport CSV).
+- Usuwane są tylko pełne duplikaty; rekordy różniące się choćby jedną wartością zostają.
 
 ## Decyzje analityczne (skrót)
 
-- Braki: median/mode (zachowanie wierszy) oraz drop - dwie strategie.
-- Zakres: najpierw `report`, potem decyzja (`remove`).
-- Outliery `median_house_value`: oznaczenie flagą zamiast ślepego usuwania.
+- Braki: drop dla zmiennej objaśnianej i współrzędnych, mediana dla pozostałych kolumn (rozkłady skośne).
+- Zakres: najpierw `report`, potem decyzja (`remove`) — tylko wartości fizycznie niemożliwe.
+- Outliery IQR: oznaczenie flagą zamiast ślepego usuwania (3–7% rekordów, w większości prawdziwe dane).
 - Korelacja opisuje związek liniowy, **nie przyczynowość**.
 
 ## Źródła
