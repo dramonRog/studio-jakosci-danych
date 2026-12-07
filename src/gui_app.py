@@ -10,7 +10,7 @@ import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from src.plots import build_figure
+from src.plots import build_figure, save_figure
 from src.session import DataSession
 
 
@@ -169,6 +169,30 @@ class DataQualityApp(ttk.Frame):
         )
         self.plot_button.grid(row=8, column=0, columnspan=2, sticky="ew", pady=4)
 
+        self.export_csv_button = ttk.Button(
+            right,
+            text="Zapisz cleaned CSV",
+            state="disabled",
+            command=self._on_export_csv_clicked,
+        )
+        self.export_csv_button.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(12, 4))
+
+        self.export_png_button = ttk.Button(
+            right,
+            text="Eksportuj wykres (PNG)",
+            state="disabled",
+            command=self._on_export_png_clicked,
+        )
+        self.export_png_button.grid(row=10, column=0, columnspan=2, sticky="ew", pady=4)
+
+        self.export_pdf_button = ttk.Button(
+            right,
+            text="Eksportuj wykres (PDF)",
+            state="disabled",
+            command=self._on_export_pdf_clicked,
+        )
+        self.export_pdf_button.grid(row=11, column=0, columnspan=2, sticky="ew", pady=4)
+
         plot_frame = ttk.Labelframe(self, text="Podgląd wykresu", padding=8)
         plot_frame.pack(fill="both", expand=True, pady=(10, 0))
         self.plot_container = ttk.Frame(plot_frame)
@@ -219,6 +243,7 @@ class DataQualityApp(ttk.Frame):
             anchor="center",
         )
         self.plot_placeholder.pack(fill="both", expand=True)
+        self._set_export_plot_state(enabled=False)
 
     def _show_figure(self, fig: Figure) -> None:
         self._destroy_current_canvas()
@@ -226,6 +251,12 @@ class DataQualityApp(ttk.Frame):
         self._canvas = FigureCanvasTkAgg(fig, master=self.plot_container)
         self._canvas.draw()
         self._canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._set_export_plot_state(enabled=True)
+
+    def _set_export_plot_state(self, *, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        self.export_png_button.configure(state=state)
+        self.export_pdf_button.configure(state=state)
 
     def _numeric_columns(self) -> list[str]:
         if self.state.session is None:
@@ -262,6 +293,7 @@ class DataQualityApp(ttk.Frame):
         self.validate_button.configure(state="normal" if loaded else "disabled")
         self.plot_button.configure(state="normal" if loaded else "disabled")
         self.clear_button.configure(state="normal" if loaded else "disabled")
+        self.export_csv_button.configure(state="normal" if loaded else "disabled")
         if not loaded:
             for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
                 combo.configure(state="disabled", values=())
@@ -269,6 +301,7 @@ class DataQualityApp(ttk.Frame):
             self.hint_label.config(
                 text="Wczytaj CSV, aby wybrać poprawne kolumny dla wykresu."
             )
+            self._set_export_plot_state(enabled=False)
 
     def _set_combo(self, combo: ttk.Combobox, values: list[str], enabled: bool) -> None:
         if not enabled:
@@ -477,6 +510,95 @@ class DataQualityApp(ttk.Frame):
             return
 
         self.status_label.config(text=f"Stan: narysowano {message}")
+
+    def _on_export_csv_clicked(self) -> None:
+        if self.state.session is None:
+            messagebox.showwarning("Brak danych", "Najpierw wczytaj plik CSV.")
+            return
+
+        path_str = filedialog.asksaveasfilename(
+            title="Zapisz cleaned CSV",
+            defaultextension=".csv",
+            initialfile="cleaned.csv",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+        )
+        if not path_str:
+            self.status_label.config(text="Stan: anulowano zapis CSV")
+            return
+
+        path = Path(path_str)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.state.session.current.to_csv(path, index=False)
+        except OSError as exc:
+            messagebox.showerror(
+                "Błąd zapisu",
+                f"Nie udało się zapisać CSV:\n{exc}",
+            )
+            self.status_label.config(text="Stan: błąd zapisu CSV")
+            return
+
+        self.status_label.config(text=f"Stan: zapisano CSV → {path.name}")
+        messagebox.showinfo("Zapisano", f"Zapisano cleaned CSV:\n{path}")
+
+    def _export_current_figure(self, *, fmt: str) -> None:
+        if self.state.current_figure is None:
+            messagebox.showwarning(
+                "Brak wykresu",
+                "Najpierw narysuj wykres przyciskiem „Rysuj wykres”.",
+            )
+            return
+
+        fmt = fmt.lower().strip()
+        if fmt == "png":
+            filetypes = [("PNG", "*.png"), ("All files", "*.*")]
+            initial = "wykres.png"
+        elif fmt == "pdf":
+            filetypes = [("PDF", "*.pdf"), ("All files", "*.*")]
+            initial = "wykres.pdf"
+        else:
+            messagebox.showerror("Błąd", f"Nieobsługiwany format: {fmt}")
+            return
+
+        path_str = filedialog.asksaveasfilename(
+            title=f"Eksportuj wykres ({fmt.upper()})",
+            defaultextension=f".{fmt}",
+            initialfile=initial,
+            filetypes=filetypes,
+        )
+        if not path_str:
+            self.status_label.config(text=f"Stan: anulowano eksport {fmt.upper()}")
+            return
+
+        path = Path(path_str)
+        if path.suffix.lower() != f".{fmt}":
+            path = path.with_suffix(f".{fmt}")
+
+        try:
+            save_figure(self.state.current_figure, path)
+        except OSError as exc:
+            messagebox.showerror(
+                "Błąd zapisu",
+                f"Nie udało się zapisać wykresu:\n{exc}",
+            )
+            self.status_label.config(text=f"Stan: błąd eksportu {fmt.upper()}")
+            return
+        except Exception as exc:
+            messagebox.showerror(
+                "Błąd eksportu",
+                f"Wystąpił nieoczekiwany problem:\n{exc}",
+            )
+            self.status_label.config(text=f"Stan: błąd eksportu {fmt.upper()}")
+            return
+
+        self.status_label.config(text=f"Stan: zapisano wykres → {path.name}")
+        messagebox.showinfo("Zapisano", f"Zapisano wykres ({fmt.upper()}):\n{path}")
+
+    def _on_export_png_clicked(self) -> None:
+        self._export_current_figure(fmt="png")
+
+    def _on_export_pdf_clicked(self) -> None:
+        self._export_current_figure(fmt="pdf")
 
     def _render_profile(self) -> None:
         if self.state.session is None:
