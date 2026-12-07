@@ -31,8 +31,8 @@ class DataQualityApp(ttk.Frame):
         self._canvas: FigureCanvasTkAgg | None = None
 
         self.master.title("Studio jakości danych - GUI")
-        self.master.geometry("1100x820")
-        self.master.minsize(980, 720)
+        self.master.geometry("1280x880")
+        self.master.minsize(1100, 760)
 
         self._build_layout()
         self._set_initial_text()
@@ -69,11 +69,13 @@ class DataQualityApp(ttk.Frame):
         upper.pack(fill="both", expand=True)
 
         left = ttk.Labelframe(upper, text="Profil danych", padding=8)
-        right = ttk.Labelframe(upper, text="Wybór parametrów", padding=8)
+        mid = ttk.Labelframe(upper, text="Czyszczenie / audit", padding=8)
+        right = ttk.Labelframe(upper, text="Wykres / eksport", padding=8)
         upper.add(left, weight=3)
+        upper.add(mid, weight=2)
         upper.add(right, weight=2)
 
-        self.summary_text = tk.Text(left, height=6, wrap="word")
+        self.summary_text = tk.Text(left, height=5, wrap="word")
         self.summary_text.pack(fill="x", pady=(0, 8))
 
         profile_container = ttk.Frame(left)
@@ -84,18 +86,18 @@ class DataQualityApp(ttk.Frame):
             profile_container,
             columns=columns,
             show="headings",
-            height=10,
+            height=12,
         )
         self.profile_tree.heading("column", text="column")
         self.profile_tree.heading("dtype", text="dtype")
         self.profile_tree.heading("missing", text="missing")
         self.profile_tree.heading("missing_pct", text="missing_pct")
         self.profile_tree.heading("unique", text="unique")
-        self.profile_tree.column("column", width=180, anchor="w")
-        self.profile_tree.column("dtype", width=120, anchor="w")
-        self.profile_tree.column("missing", width=80, anchor="center")
-        self.profile_tree.column("missing_pct", width=100, anchor="center")
-        self.profile_tree.column("unique", width=80, anchor="center")
+        self.profile_tree.column("column", width=150, anchor="w")
+        self.profile_tree.column("dtype", width=90, anchor="w")
+        self.profile_tree.column("missing", width=70, anchor="center")
+        self.profile_tree.column("missing_pct", width=90, anchor="center")
+        self.profile_tree.column("unique", width=70, anchor="center")
 
         y_scroll = ttk.Scrollbar(
             profile_container,
@@ -103,10 +105,121 @@ class DataQualityApp(ttk.Frame):
             command=self.profile_tree.yview,
         )
         self.profile_tree.configure(yscrollcommand=y_scroll.set)
-
         self.profile_tree.pack(side="left", fill="both", expand=True)
         y_scroll.pack(side="right", fill="y")
 
+        # --- Czyszczenie ---
+        mid.grid_columnconfigure(1, weight=1)
+
+        self.drop_dupes_button = ttk.Button(
+            mid,
+            text="Usuń pełne duplikaty",
+            state="disabled",
+            command=self._on_drop_duplicates,
+        )
+        self.drop_dupes_button.grid(row=0, column=0, columnspan=2, sticky="ew", pady=4)
+
+        ttk.Label(mid, text="Braki — kolumna:").grid(row=1, column=0, sticky="w", pady=2)
+        self.missing_column = ttk.Combobox(mid, state="disabled")
+        self.missing_column.grid(row=1, column=1, sticky="ew", pady=2)
+
+        ttk.Label(mid, text="Strategia:").grid(row=2, column=0, sticky="w", pady=2)
+        self.missing_strategy = ttk.Combobox(
+            mid,
+            state="disabled",
+            values=("drop", "mean", "median", "mode"),
+        )
+        self.missing_strategy.set("median")
+        self.missing_strategy.grid(row=2, column=1, sticky="ew", pady=2)
+
+        self.apply_missing_button = ttk.Button(
+            mid,
+            text="Zastosuj strategię braków",
+            state="disabled",
+            command=self._on_apply_missing,
+        )
+        self.apply_missing_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=4)
+
+        ttk.Separator(mid, orient="horizontal").grid(
+            row=4, column=0, columnspan=2, sticky="ew", pady=8
+        )
+
+        ttk.Label(mid, text="Zakres — kolumna:").grid(row=5, column=0, sticky="w", pady=2)
+        self.range_column = ttk.Combobox(mid, state="disabled")
+        self.range_column.grid(row=5, column=1, sticky="ew", pady=2)
+
+        ttk.Label(mid, text="Min:").grid(row=6, column=0, sticky="w", pady=2)
+        self.range_min = ttk.Entry(mid, state="disabled")
+        self.range_min.grid(row=6, column=1, sticky="ew", pady=2)
+
+        ttk.Label(mid, text="Max:").grid(row=7, column=0, sticky="w", pady=2)
+        self.range_max = ttk.Entry(mid, state="disabled")
+        self.range_max.grid(row=7, column=1, sticky="ew", pady=2)
+
+        ttk.Label(mid, text="Akcja:").grid(row=8, column=0, sticky="w", pady=2)
+        self.range_action = ttk.Combobox(
+            mid,
+            state="disabled",
+            values=("report", "remove", "clip"),
+        )
+        self.range_action.set("report")
+        self.range_action.grid(row=8, column=1, sticky="ew", pady=2)
+
+        self.apply_range_button = ttk.Button(
+            mid,
+            text="Zastosuj regułę zakresu",
+            state="disabled",
+            command=self._on_apply_range,
+        )
+        self.apply_range_button.grid(row=9, column=0, columnspan=2, sticky="ew", pady=4)
+
+        ttk.Separator(mid, orient="horizontal").grid(
+            row=10, column=0, columnspan=2, sticky="ew", pady=8
+        )
+
+        ttk.Label(mid, text="Outlier — kolumna:").grid(row=11, column=0, sticky="w", pady=2)
+        self.outlier_column = ttk.Combobox(mid, state="disabled")
+        self.outlier_column.grid(row=11, column=1, sticky="ew", pady=2)
+
+        ttk.Label(mid, text="Akcja IQR:").grid(row=12, column=0, sticky="w", pady=2)
+        self.outlier_action = ttk.Combobox(
+            mid,
+            state="disabled",
+            values=("report", "remove", "mark"),
+        )
+        self.outlier_action.set("report")
+        self.outlier_action.grid(row=12, column=1, sticky="ew", pady=2)
+
+        self.apply_outlier_button = ttk.Button(
+            mid,
+            text="Zastosuj IQR",
+            state="disabled",
+            command=self._on_apply_outliers,
+        )
+        self.apply_outlier_button.grid(row=13, column=0, columnspan=2, sticky="ew", pady=4)
+
+        self.reset_raw_button = ttk.Button(
+            mid,
+            text="Reset do danych surowych",
+            state="disabled",
+            command=self._on_reset_raw,
+        )
+        self.reset_raw_button.grid(row=14, column=0, columnspan=2, sticky="ew", pady=(10, 4))
+
+        self.run_pipeline_button = ttk.Button(
+            mid,
+            text="Uruchom domyślny pipeline",
+            state="disabled",
+            command=self._on_run_default_pipeline,
+        )
+        self.run_pipeline_button.grid(row=15, column=0, columnspan=2, sticky="ew", pady=4)
+
+        ttk.Label(mid, text="Audit log:").grid(row=16, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        self.audit_text = tk.Text(mid, height=10, wrap="word", state="disabled")
+        self.audit_text.grid(row=17, column=0, columnspan=2, sticky="nsew", pady=2)
+        mid.grid_rowconfigure(17, weight=1)
+
+        # --- Wykres ---
         right.grid_columnconfigure(1, weight=1)
 
         ttk.Label(right, text="Typ wykresu:").grid(row=0, column=0, sticky="w", pady=4)
@@ -140,7 +253,7 @@ class DataQualityApp(ttk.Frame):
         self.hint_label = ttk.Label(
             right,
             text="Wybierz typ wykresu, aby zobaczyć dozwolone kolumny.",
-            wraplength=280,
+            wraplength=260,
         )
         self.hint_label.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
@@ -175,7 +288,9 @@ class DataQualityApp(ttk.Frame):
             state="disabled",
             command=self._on_export_csv_clicked,
         )
-        self.export_csv_button.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(12, 4))
+        self.export_csv_button.grid(
+            row=9, column=0, columnspan=2, sticky="ew", pady=(12, 4)
+        )
 
         self.export_png_button = ttk.Button(
             right,
@@ -211,6 +326,7 @@ class DataQualityApp(ttk.Frame):
             "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.",
         )
         self._clear_profile_tree()
+        self._render_audit_log()
 
     def _clear_profile_tree(self) -> None:
         for item in self.profile_tree.get_children():
@@ -221,6 +337,18 @@ class DataQualityApp(ttk.Frame):
         widget.delete("1.0", tk.END)
         widget.insert("1.0", content)
         widget.config(state="normal")
+
+    def _render_audit_log(self) -> None:
+        self.audit_text.config(state="normal")
+        self.audit_text.delete("1.0", tk.END)
+        if self.state.session is None or not self.state.session.audit_log:
+            self.audit_text.insert("1.0", "(brak operacji)")
+        else:
+            self.audit_text.insert(
+                "1.0",
+                "\n".join(f"- {line}" for line in self.state.session.audit_log),
+            )
+        self.audit_text.config(state="disabled")
 
     def _destroy_current_canvas(self) -> None:
         """Usuwa poprzedni canvas i zamyka Figure (wymóg Lab 9)."""
@@ -280,12 +408,90 @@ class DataQualityApp(ttk.Frame):
             or str(self.state.session.current[name].dtype) == "string"
         ]
 
+    def _all_columns(self) -> list[str]:
+        if self.state.session is None:
+            return []
+        return [str(c) for c in self.state.session.current.columns]
+
     def _reset_parameter_selections(self) -> None:
-        """Czyści wybory parametrów po zmianie zbioru / sesji."""
         self.chart_type.set("histogram")
         for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
             combo.configure(values=())
             combo.set("")
+
+    def _set_cleaning_controls_state(self, loaded: bool) -> None:
+        state = "readonly" if loaded else "disabled"
+        entry_state = "normal" if loaded else "disabled"
+        btn = "normal" if loaded else "disabled"
+
+        for combo in (
+            self.missing_column,
+            self.missing_strategy,
+            self.range_column,
+            self.range_action,
+            self.outlier_column,
+            self.outlier_action,
+        ):
+            combo.configure(state=state)
+
+        self.range_min.configure(state=entry_state)
+        self.range_max.configure(state=entry_state)
+
+        for button in (
+            self.drop_dupes_button,
+            self.apply_missing_button,
+            self.apply_range_button,
+            self.apply_outlier_button,
+            self.reset_raw_button,
+            self.run_pipeline_button,
+        ):
+            button.configure(state=btn)
+
+        if not loaded:
+            for combo in (
+                self.missing_column,
+                self.range_column,
+                self.outlier_column,
+            ):
+                combo.configure(values=())
+                combo.set("")
+            self.missing_strategy.set("median")
+            self.range_action.set("report")
+            self.outlier_action.set("report")
+            self.range_min.configure(state="normal")
+            self.range_max.configure(state="normal")
+            self.range_min.delete(0, tk.END)
+            self.range_max.delete(0, tk.END)
+            self.range_min.configure(state="disabled")
+            self.range_max.configure(state="disabled")
+
+    def _update_cleaning_selectors(self) -> None:
+        if self.state.session is None:
+            self._set_cleaning_controls_state(loaded=False)
+            return
+
+        all_cols = self._all_columns()
+        numeric = self._numeric_columns()
+
+        self.missing_column.configure(values=all_cols, state="readonly")
+        self.missing_column.set(all_cols[0] if all_cols else "")
+        self.missing_strategy.configure(state="readonly")
+
+        self.range_column.configure(values=numeric, state="readonly")
+        self.range_column.set(numeric[0] if numeric else "")
+        self.range_action.configure(state="readonly")
+        self.range_min.configure(state="normal")
+        self.range_max.configure(state="normal")
+        if not self.range_min.get().strip():
+            self.range_min.delete(0, tk.END)
+            self.range_min.insert(0, "0")
+        if not self.range_max.get().strip():
+            self.range_max.delete(0, tk.END)
+            self.range_max.insert(0, "100")
+
+        self.outlier_column.configure(values=numeric, state="readonly")
+        self.outlier_column.set(numeric[0] if numeric else "")
+        self.outlier_action.configure(state="readonly")
 
     def _set_controls_state(self, loaded: bool) -> None:
         self.chart_type.configure(state="readonly" if loaded else "disabled")
@@ -294,6 +500,7 @@ class DataQualityApp(ttk.Frame):
         self.plot_button.configure(state="normal" if loaded else "disabled")
         self.clear_button.configure(state="normal" if loaded else "disabled")
         self.export_csv_button.configure(state="normal" if loaded else "disabled")
+        self._set_cleaning_controls_state(loaded=loaded)
         if not loaded:
             for combo in (self.column_combo, self.x_combo, self.y_combo, self.by_combo):
                 combo.configure(state="disabled", values=())
@@ -319,7 +526,7 @@ class DataQualityApp(ttk.Frame):
         chart = self.chart_type.get().strip().lower() or "histogram"
         numeric = self._numeric_columns()
         categorical = self._categorical_columns()
-        all_cols = [str(c) for c in self.state.session.current.columns]
+        all_cols = self._all_columns()
 
         if chart == "histogram":
             self._set_combo(self.column_combo, numeric, enabled=True)
@@ -354,11 +561,16 @@ class DataQualityApp(ttk.Frame):
         else:
             self.hint_label.config(text="Nieznany typ wykresu.")
 
+    def _after_data_changed(self, status: str) -> None:
+        """Po operacji czyszczenia: profil, selektory, audit, czyść wykres."""
+        self._update_cleaning_selectors()
+        self._update_column_selectors()
+        self._render_profile()
+        self._render_audit_log()
+        self._clear_plot()
+        self.status_label.config(text=status)
+
     def refresh_controls(self, *, reset_params: bool = False) -> None:
-        """
-        Synchronizuje GUI ze stanem sesji.
-        Wywoływane po wczytaniu nowego CSV, clear oraz refresh profilu.
-        """
         loaded = self.state.session is not None
 
         if self.state.loaded_path is not None:
@@ -377,14 +589,17 @@ class DataQualityApp(ttk.Frame):
             self._reset_parameter_selections()
             self.chart_type.configure(state="disabled")
             self._clear_plot()
+            self._render_audit_log()
             return
 
         if reset_params:
             self._reset_parameter_selections()
             self._clear_plot()
 
+        self._update_cleaning_selectors()
         self._update_column_selectors()
         self._render_profile()
+        self._render_audit_log()
 
     def _on_chart_type_changed(self, _event=None) -> None:
         if self.state.session is None:
@@ -399,6 +614,126 @@ class DataQualityApp(ttk.Frame):
         self.state.loaded_path = None
         self.refresh_controls(reset_params=True)
         self.status_label.config(text="Stan: sesja wyczyszczona")
+
+    def _require_session(self) -> DataSession | None:
+        if self.state.session is None:
+            messagebox.showwarning("Brak danych", "Najpierw wczytaj plik CSV.")
+            return None
+        return self.state.session
+
+    def _on_drop_duplicates(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        removed = session.drop_exact_duplicates()
+        self._after_data_changed(f"Stan: usunięto duplikaty ({removed})")
+
+    def _on_apply_missing(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        column = self.missing_column.get().strip()
+        strategy = self.missing_strategy.get().strip()
+        if not column:
+            messagebox.showwarning("Brak kolumny", "Wybierz kolumnę dla braków.")
+            return
+        try:
+            touched = session.handle_missing(column, strategy=strategy)
+        except ValueError as exc:
+            messagebox.showwarning("Błąd braków", str(exc))
+            return
+        self._after_data_changed(
+            f"Stan: braki '{column}' strategią '{strategy}' (dotknięto {touched})"
+        )
+
+    def _on_apply_range(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        column = self.range_column.get().strip()
+        action = self.range_action.get().strip()
+        if not column:
+            messagebox.showwarning("Brak kolumny", "Wybierz kolumnę zakresu.")
+            return
+        try:
+            min_value = float(self.range_min.get().strip())
+            max_value = float(self.range_max.get().strip())
+        except ValueError:
+            messagebox.showwarning(
+                "Błędne wartości",
+                "Min i Max muszą być liczbami.",
+            )
+            return
+        if min_value > max_value:
+            messagebox.showwarning("Błędny zakres", "Min nie może być większe od Max.")
+            return
+        try:
+            count = session.apply_range_rule(
+                column,
+                min_value=min_value,
+                max_value=max_value,
+                action=action,
+            )
+        except ValueError as exc:
+            messagebox.showwarning("Błąd zakresu", str(exc))
+            return
+        self._after_data_changed(
+            f"Stan: zakres '{column}' action={action} (rekordów={count})"
+        )
+
+    def _on_apply_outliers(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        column = self.outlier_column.get().strip()
+        action = self.outlier_action.get().strip()
+        if not column:
+            messagebox.showwarning("Brak kolumny", "Wybierz kolumnę outlierów.")
+            return
+        try:
+            count = session.handle_outliers(column, factor=1.5, action=action)
+        except ValueError as exc:
+            messagebox.showwarning("Błąd IQR", str(exc))
+            return
+        self._after_data_changed(
+            f"Stan: IQR '{column}' action={action} (wykryto={count})"
+        )
+
+    def _on_reset_raw(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        session.reset()
+        self._after_data_changed("Stan: przywrócono dane surowe")
+
+    def _on_run_default_pipeline(self) -> None:
+        session = self._require_session()
+        if session is None:
+            return
+        # Domyślny pipeline jak w main.py (bezpieczne no-op gdy brak kolumn)
+        cols = set(session.current.columns)
+        session.drop_exact_duplicates()
+        if "total_bedrooms" in cols:
+            session.handle_missing("total_bedrooms", strategy="median")
+        if "ocean_proximity" in cols:
+            session.handle_missing("ocean_proximity", strategy="mode")
+        if "median_income" in cols:
+            session.handle_missing("median_income", strategy="median")
+        if "households" in cols:
+            session.handle_missing("households", strategy="drop")
+        if "longitude" in cols:
+            session.apply_range_rule("longitude", -124.5, -114.0, action="report")
+            session.apply_range_rule("longitude", -124.5, -114.0, action="remove")
+        if "latitude" in cols:
+            session.apply_range_rule("latitude", 32.0, 42.5, action="report")
+            session.apply_range_rule("latitude", 32.0, 42.5, action="remove")
+        if "housing_median_age" in cols:
+            session.apply_range_rule("housing_median_age", 0, 100, action="report")
+            session.apply_range_rule("housing_median_age", 0, 100, action="remove")
+        if "median_house_value" in cols:
+            session.handle_outliers("median_house_value", factor=1.5, action="report")
+            session.handle_outliers("median_house_value", factor=1.5, action="mark")
+        self._after_data_changed("Stan: uruchomiono domyślny pipeline czyszczenia")
 
     def _validate_selected_params(self) -> tuple[bool, str]:
         if self.state.session is None:
