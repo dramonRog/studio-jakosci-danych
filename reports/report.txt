@@ -1,53 +1,99 @@
 Raport before/after — czyszczenie danych
-Wejście: data\raw\california_housing_dirty.csv
-Wyjście: output\cleaned.csv
+Wygenerowano: 2026-12-08 10:41:19
+Wejście: data\raw\california_housing_projekt2.csv
 
-=== BEFORE ===
-Wiersze=30, kolumny=10, duplikaty=3
-                      dtype  missing  missing_pct  unique
-longitude           float64        0         0.00      21
-latitude            float64        0         0.00      18
-housing_median_age    int64        0         0.00      19
-total_rooms           int64        0         0.00      27
-total_bedrooms      float64        2         6.67      23
-population            int64        0         0.00      25
-households          float64        1         3.33      26
-median_income       float64        2         6.67      24
-median_house_value    int64        0         0.00      27
-ocean_proximity         str        1         3.33       4
+=== BEFORE (dane surowe) ===
+Wiersze=20840, kolumny=9, duplikaty=200, braki łącznie=1080
+               dtype  missing  missing_pct  unique
+MedInc           str      120         0.58   12884
+HouseAge         str      120         0.58      59
+AveRooms     float64      120         0.58   19279
+AveBedrms    float64      120         0.58   14162
+Population       str      120         0.58    3890
+AveOccup     float64      120         0.58   18738
+Latitude     float64      120         0.58     863
+Longitude    float64      120         0.58     845
+MedHouseVal      str      120         0.58    3844
 
-=== AFTER ===
-Wiersze=24, kolumny=11, duplikaty=0
-                                 dtype  missing  missing_pct  unique
-longitude                      float64        0          0.0      18
-latitude                       float64        0          0.0      15
-housing_median_age               int64        0          0.0      17
-total_rooms                      int64        0          0.0      24
-total_bedrooms                 float64        0          0.0      22
-population                       int64        0          0.0      24
-households                     float64        0          0.0      24
-median_income                  float64        0          0.0      23
-median_house_value               int64        0          0.0      24
-ocean_proximity                    str        0          0.0       4
-is_outlier_median_house_value     bool        0          0.0       2
+=== AFTER (dane bieżące) ===
+Wiersze=20124, kolumny=13, duplikaty=0, braki łącznie=0
+                        dtype  missing  missing_pct  unique
+MedInc                float64        0          0.0   12633
+HouseAge              float64        0          0.0      52
+AveRooms              float64        0          0.0   18821
+AveBedrms             float64        0          0.0   13910
+Population            float64        0          0.0    3862
+AveOccup              float64        0          0.0   18296
+Latitude              float64        0          0.0     861
+Longitude             float64        0          0.0     838
+MedHouseVal           float64        0          0.0    3820
+is_outlier_MedInc        bool        0          0.0       2
+is_outlier_AveRooms      bool        0          0.0       2
+is_outlier_AveOccup      bool        0          0.0       2
+HouseAge_group       category        0          0.0       5
+
+=== STATYSTYKI OPISOWE (AFTER) ===
+                       count unique       top   freq         mean         std       min       25%       50%       75%          max
+MedInc               20124.0    NaN       NaN    NaN     3.870503    1.890151    0.4999  2.572675    3.5432    4.7361      15.0001
+HouseAge             20124.0    NaN       NaN    NaN    28.601322   12.548514       1.0      18.0      29.0      37.0         52.0
+AveRooms             20124.0    NaN       NaN    NaN     5.427092     2.45387  0.846154  4.445434  5.230603  6.047952   141.909091
+AveBedrms            20124.0    NaN       NaN    NaN     1.095777    0.468579  0.333333  1.006362  1.048673  1.098906    34.066667
+Population           20124.0    NaN       NaN    NaN  1425.680531  1131.96152       3.0     791.0    1167.0    1722.0      35682.0
+AveOccup             20124.0    NaN       NaN    NaN     3.072602   10.516831  0.692308  2.434051  2.818487  3.276411  1243.333333
+Latitude             20124.0    NaN       NaN    NaN    35.633684    2.137716     32.54     33.93     34.26     37.72        41.95
+Longitude            20124.0    NaN       NaN    NaN  -119.571693    2.004856   -124.35    -121.8    -118.5    -118.0      -114.31
+MedHouseVal          20124.0    NaN       NaN    NaN     2.069318    1.153712   0.14999     1.198     1.798   2.64825      5.00001
+is_outlier_MedInc      20124      2     False  19448          NaN         NaN       NaN       NaN       NaN       NaN          NaN
+is_outlier_AveRooms    20124      2     False  19616          NaN         NaN       NaN       NaN       NaN       NaN          NaN
+is_outlier_AveOccup    20124      2     False  19406          NaN         NaN       NaN       NaN       NaN       NaN          NaN
+HouseAge_group         20124      5  (30, 40]   5426          NaN         NaN       NaN       NaN       NaN       NaN          NaN
 
 === AUDIT LOG ===
-- Usunięto pełne duplikaty: 3 | przed=30, po=27, zmieniono=3
-- Braki w 'total_bedrooms' strategią 'median' (braków przed=2) | przed=27, po=27, zmieniono=0
-- Braki w 'ocean_proximity' strategią 'mode' (braków przed=1) | przed=27, po=27, zmieniono=0
-- Braki w 'median_income' strategią 'median' (braków przed=2) | przed=27, po=27, zmieniono=0
-- Braki w 'households' strategią 'drop' (braków przed=1) | przed=27, po=26, zmieniono=1
-- Reguła zakresu 'longitude' [-124.5, -114.0]: wykryto=1 (bez zmian danych)
-- Usunięto rekordy poza zakresem 'longitude' [-124.5, -114.0]: 1 | przed=26, po=25, zmieniono=1
-- Reguła zakresu 'latitude' [32.0, 42.5]: wykryto=1 (bez zmian danych)
-- Usunięto rekordy poza zakresem 'latitude' [32.0, 42.5]: 1 | przed=25, po=24, zmieniono=1
-- Reguła zakresu 'housing_median_age' [0, 100]: wykryto=0 (bez zmian danych)
-- Usunięto rekordy poza zakresem 'housing_median_age' [0, 100]: 0 | przed=24, po=24, zmieniono=0
-- IQR outliery 'median_house_value' (factor=1.5): wykryto=2 (bez zmian danych)
-- Oznaczono IQR outliery 'median_house_value' kolumną 'is_outlier_median_house_value': 2
+- [10:41:18] Zmieniono typ 'MedInc': str → float64 (skonwertowano=20714, nieudane→brak=6) | wiersze: przed=20840, po=20840, usunięto=0
+- [10:41:18] Zmieniono typ 'HouseAge': str → float64 (skonwertowano=20714, nieudane→brak=6) | wiersze: przed=20840, po=20840, usunięto=0
+- [10:41:18] Zmieniono typ 'Population': str → float64 (skonwertowano=20714, nieudane→brak=6) | wiersze: przed=20840, po=20840, usunięto=0
+- [10:41:18] Zmieniono typ 'MedHouseVal': str → float64 (skonwertowano=20714, nieudane→brak=6) | wiersze: przed=20840, po=20840, usunięto=0
+- [10:41:18] Usunięto pełne duplikaty | wiersze: przed=20840, po=20640, usunięto=200; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'MedInc' [0, 15.0001]: wykryto=30 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'MedInc' [0, 15.0001] | wiersze: przed=20640, po=20610, usunięto=30; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'HouseAge' [1, 52]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'HouseAge' [1, 52] | wiersze: przed=20610, po=20600, usunięto=10; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'AveRooms' [0, 200]: wykryto=30 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'AveRooms' [0, 200] | wiersze: przed=20600, po=20570, usunięto=30; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'AveBedrms' [0, 50]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'AveBedrms' [0, 50] | wiersze: przed=20570, po=20560, usunięto=10; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'Population' [1, 40000]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'Population' [1, 40000] | wiersze: przed=20560, po=20550, usunięto=10; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'AveOccup' [0, 1300]: wykryto=30 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'AveOccup' [0, 1300] | wiersze: przed=20550, po=20520, usunięto=30; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'Latitude' [32.0, 42.5]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'Latitude' [32.0, 42.5] | wiersze: przed=20520, po=20510, usunięto=10; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'Longitude' [-124.5, -114.0]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'Longitude' [-124.5, -114.0] | wiersze: przed=20510, po=20500, usunięto=10; zmienione wartości=0
+- [10:41:18] Reguła zakresu 'MedHouseVal' [0, 5.00001]: wykryto=10 (bez zmian danych)
+- [10:41:18] Usunięto rekordy poza zakresem 'MedHouseVal' [0, 5.00001] | wiersze: przed=20500, po=20490, usunięto=10; zmienione wartości=0
+- [10:41:18] Braki w 'MedHouseVal' strategią 'drop' (braków=126) | wiersze: przed=20490, po=20364, usunięto=126; zmienione wartości=0
+- [10:41:18] Braki w 'Latitude' strategią 'drop' (braków=120) | wiersze: przed=20364, po=20244, usunięto=120; zmienione wartości=0
+- [10:41:18] Braki w 'Longitude' strategią 'drop' (braków=120) | wiersze: przed=20244, po=20124, usunięto=120; zmienione wartości=0
+- [10:41:18] Braki w 'MedInc' strategią 'median' (braków=126, wartość=3.543) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=126
+- [10:41:18] Braki w 'HouseAge' strategią 'median' (braków=126, wartość=29) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=126
+- [10:41:18] Braki w 'AveRooms' strategią 'median' (braków=120, wartość=5.231) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=120
+- [10:41:18] Braki w 'AveBedrms' strategią 'median' (braków=120, wartość=1.049) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=120
+- [10:41:18] Braki w 'Population' strategią 'median' (braków=126, wartość=1167) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=126
+- [10:41:18] Braki w 'AveOccup' strategią 'median' (braków=120, wartość=2.818) | wiersze: przed=20124, po=20124, usunięto=0; zmienione wartości=120
+- [10:41:18] IQR outliery 'MedInc' (factor=1.5): wykryto=676 (bez zmian danych)
+- [10:41:18] Oznaczono IQR outliery 'MedInc' (factor=1.5) kolumną 'is_outlier_MedInc': oznaczono=676 (wartości w 'MedInc' bez zmian)
+- [10:41:18] IQR outliery 'AveRooms' (factor=1.5): wykryto=508 (bez zmian danych)
+- [10:41:18] Oznaczono IQR outliery 'AveRooms' (factor=1.5) kolumną 'is_outlier_AveRooms': oznaczono=508 (wartości w 'AveRooms' bez zmian)
+- [10:41:18] IQR outliery 'AveOccup' (factor=1.5): wykryto=718 (bez zmian danych)
+- [10:41:18] Oznaczono IQR outliery 'AveOccup' (factor=1.5) kolumną 'is_outlier_AveOccup': oznaczono=718 (wartości w 'AveOccup' bez zmian)
+- [10:41:18] Utworzono kolumnę przedziałów 'HouseAge_group' z 'HouseAge' (przedziały=5): przypisano=20124, poza przedziałami=0 | wiersze: przed=20124, po=20124, usunięto=0
 
 === DECYZJE ===
-- Braki: median/mode dla wybranych kolumn; drop dla households
-- Zakres: usuwanie rekordów poza sensownym zakresem geograficznym/wieku
-- Outliery median_house_value: oznaczenie kolumną flagi (nie usuwanie),
-  bo ekstremalne ceny mogą być prawdziwe i wymagają decyzji analityka
+- Profil zbioru: California Housing (zbiór prowadzącej)
+- Typy: MedInc, HouseAge, Population, MedHouseVal zawierają wpisy tekstowe („brak”, „?”, „error”, „--”, „nieznane”, „do sprawdzenia”) — konwersja na float, wpisy błędne stają się brakami
+- Duplikaty: usunięcie pełnych duplikatów (identyczne we wszystkich kolumnach)
+- Zakres: granice fizyczne (wartości ujemne, współrzędne poza Kalifornią, MedInc > 15.0001 — limit kodowania spisu, AveRooms > 200, AveOccup > 1300) → usunięcie rekordów; najpierw raport liczby naruszeń
+- Braki: drop dla MedHouseVal (zmienna objaśniana — imputacja zafałszowałaby analizę) i współrzędnych (lokalizacji nie da się sensownie uzupełnić); mediana dla pozostałych kolumn (rozkłady skośne, mediana odporna na wartości skrajne)
+- Outliery IQR (1.5): MedInc, AveRooms, AveOccup tylko oznaczone kolumnami is_outlier_* — IQR wskazuje 3–7% rekordów, to w większości prawdziwe dane
+- HouseAge_group: przedziały wieku zabudowy jako kolumna kategoryczna do wykresu słupkowego i grupowania box plot
