@@ -5,8 +5,12 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
 
+from src.plots import build_figure
 from src.session import DataSession
 
 
@@ -16,6 +20,7 @@ class AppState:
 
     session: DataSession | None = None
     loaded_path: Path | None = None
+    current_figure: Figure | None = None
 
 
 class DataQualityApp(ttk.Frame):
@@ -23,10 +28,11 @@ class DataQualityApp(ttk.Frame):
         super().__init__(master, padding=12)
         self.master = master
         self.state = AppState()
+        self._canvas: FigureCanvasTkAgg | None = None
 
         self.master.title("Studio jakości danych - GUI")
-        self.master.geometry("980x680")
-        self.master.minsize(900, 620)
+        self.master.geometry("1100x820")
+        self.master.minsize(980, 720)
 
         self._build_layout()
         self._set_initial_text()
@@ -59,15 +65,15 @@ class DataQualityApp(ttk.Frame):
         self.status_label = ttk.Label(top, text="Stan: gotowy")
         self.status_label.pack(side="right")
 
-        body = ttk.Panedwindow(self, orient="horizontal")
-        body.pack(fill="both", expand=True)
+        upper = ttk.Panedwindow(self, orient="horizontal")
+        upper.pack(fill="both", expand=True)
 
-        left = ttk.Labelframe(body, text="Profil danych", padding=8)
-        right = ttk.Labelframe(body, text="Wybór parametrów", padding=8)
-        body.add(left, weight=3)
-        body.add(right, weight=2)
+        left = ttk.Labelframe(upper, text="Profil danych", padding=8)
+        right = ttk.Labelframe(upper, text="Wybór parametrów", padding=8)
+        upper.add(left, weight=3)
+        upper.add(right, weight=2)
 
-        self.summary_text = tk.Text(left, height=8, wrap="word")
+        self.summary_text = tk.Text(left, height=6, wrap="word")
         self.summary_text.pack(fill="x", pady=(0, 8))
 
         profile_container = ttk.Frame(left)
@@ -78,7 +84,7 @@ class DataQualityApp(ttk.Frame):
             profile_container,
             columns=columns,
             show="headings",
-            height=15,
+            height=10,
         )
         self.profile_tree.heading("column", text="column")
         self.profile_tree.heading("dtype", text="dtype")
@@ -147,16 +153,39 @@ class DataQualityApp(ttk.Frame):
         self.refresh_button.grid(
             row=6, column=0, columnspan=2, sticky="ew", pady=(12, 4)
         )
-        self.plot_button = ttk.Button(
+        self.validate_button = ttk.Button(
             right,
             text="Sprawdź parametry",
             state="disabled",
             command=self._on_validate_params_clicked,
         )
-        self.plot_button.grid(row=7, column=0, columnspan=2, sticky="ew", pady=4)
+        self.validate_button.grid(row=7, column=0, columnspan=2, sticky="ew", pady=4)
+
+        self.plot_button = ttk.Button(
+            right,
+            text="Rysuj wykres",
+            state="disabled",
+            command=self._on_draw_plot_clicked,
+        )
+        self.plot_button.grid(row=8, column=0, columnspan=2, sticky="ew", pady=4)
+
+        plot_frame = ttk.Labelframe(self, text="Podgląd wykresu", padding=8)
+        plot_frame.pack(fill="both", expand=True, pady=(10, 0))
+        self.plot_container = ttk.Frame(plot_frame)
+        self.plot_container.pack(fill="both", expand=True)
+
+        self.plot_placeholder = ttk.Label(
+            self.plot_container,
+            text="Tu pojawi się wykres po kliknięciu „Rysuj wykres”.",
+            anchor="center",
+        )
+        self.plot_placeholder.pack(fill="both", expand=True)
 
     def _set_initial_text(self) -> None:
-        self.summary_text.insert("1.0", "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.")
+        self.summary_text.insert(
+            "1.0",
+            "Wczytaj plik CSV, aby zobaczyć podsumowanie zbioru.",
+        )
         self._clear_profile_tree()
 
     def _clear_profile_tree(self) -> None:
@@ -168,6 +197,35 @@ class DataQualityApp(ttk.Frame):
         widget.delete("1.0", tk.END)
         widget.insert("1.0", content)
         widget.config(state="normal")
+
+    def _destroy_current_canvas(self) -> None:
+        """Usuwa poprzedni canvas i zamyka Figure (wymóg Lab 9)."""
+        if self._canvas is not None:
+            self._canvas.get_tk_widget().destroy()
+            self._canvas = None
+
+        if self.state.current_figure is not None:
+            plt.close(self.state.current_figure)
+            self.state.current_figure = None
+
+        for child in self.plot_container.winfo_children():
+            child.destroy()
+
+    def _clear_plot(self) -> None:
+        self._destroy_current_canvas()
+        self.plot_placeholder = ttk.Label(
+            self.plot_container,
+            text="Tu pojawi się wykres po kliknięciu „Rysuj wykres”.",
+            anchor="center",
+        )
+        self.plot_placeholder.pack(fill="both", expand=True)
+
+    def _show_figure(self, fig: Figure) -> None:
+        self._destroy_current_canvas()
+        self.state.current_figure = fig
+        self._canvas = FigureCanvasTkAgg(fig, master=self.plot_container)
+        self._canvas.draw()
+        self._canvas.get_tk_widget().pack(fill="both", expand=True)
 
     def _numeric_columns(self) -> list[str]:
         if self.state.session is None:
@@ -201,6 +259,7 @@ class DataQualityApp(ttk.Frame):
     def _set_controls_state(self, loaded: bool) -> None:
         self.chart_type.configure(state="readonly" if loaded else "disabled")
         self.refresh_button.configure(state="normal" if loaded else "disabled")
+        self.validate_button.configure(state="normal" if loaded else "disabled")
         self.plot_button.configure(state="normal" if loaded else "disabled")
         self.clear_button.configure(state="normal" if loaded else "disabled")
         if not loaded:
@@ -284,10 +343,12 @@ class DataQualityApp(ttk.Frame):
             self._clear_profile_tree()
             self._reset_parameter_selections()
             self.chart_type.configure(state="disabled")
+            self._clear_plot()
             return
 
         if reset_params:
             self._reset_parameter_selections()
+            self._clear_plot()
 
         self._update_column_selectors()
         self._render_profile()
@@ -305,7 +366,6 @@ class DataQualityApp(ttk.Frame):
         self.state.loaded_path = None
         self.refresh_controls(reset_params=True)
         self.status_label.config(text="Stan: sesja wyczyszczona")
-
 
     def _validate_selected_params(self) -> tuple[bool, str]:
         if self.state.session is None:
@@ -350,7 +410,6 @@ class DataQualityApp(ttk.Frame):
                 return False, "Bar wymaga kolumny kategorycznej."
             if column not in self.state.session.current.columns:
                 return False, f"Kolumna '{column}' nie istnieje."
-            # ostrzeżenie miękkie: numeryczna z dużą liczbą unikatów
             if column in numeric and column not in categorical:
                 nunique = int(self.state.session.current[column].nunique(dropna=True))
                 if nunique > 30:
@@ -363,6 +422,25 @@ class DataQualityApp(ttk.Frame):
 
         return False, f"Nieobsługiwany typ wykresu: {chart!r}"
 
+    def _plot_params_from_controls(self) -> dict:
+        chart = self.chart_type.get().strip().lower()
+        if chart == "histogram":
+            return {"column": self.column_combo.get().strip()}
+        if chart == "scatter":
+            return {
+                "x": self.x_combo.get().strip(),
+                "y": self.y_combo.get().strip(),
+            }
+        if chart == "box":
+            by = self.by_combo.get().strip()
+            params: dict = {"column": self.column_combo.get().strip()}
+            if by:
+                params["by"] = by
+            return params
+        if chart == "bar":
+            return {"column": self.column_combo.get().strip()}
+        return {}
+
     def _on_validate_params_clicked(self) -> None:
         ok, message = self._validate_selected_params()
         if ok:
@@ -371,6 +449,34 @@ class DataQualityApp(ttk.Frame):
         else:
             messagebox.showwarning("Niepoprawne parametry", message)
             self.status_label.config(text="Stan: niepoprawne parametry wykresu")
+
+    def _on_draw_plot_clicked(self) -> None:
+        ok, message = self._validate_selected_params()
+        if not ok:
+            messagebox.showwarning("Niepoprawne parametry", message)
+            self.status_label.config(text="Stan: niepoprawne parametry wykresu")
+            return
+
+        assert self.state.session is not None
+        chart = self.chart_type.get().strip().lower()
+        params = self._plot_params_from_controls()
+
+        try:
+            fig = build_figure(self.state.session, chart, **params)
+            self._show_figure(fig)
+        except ValueError as exc:
+            messagebox.showwarning("Nie można narysować wykresu", str(exc))
+            self.status_label.config(text="Stan: błąd budowy wykresu")
+            return
+        except Exception as exc:
+            messagebox.showerror(
+                "Błąd wykresu",
+                f"Wystąpił nieoczekiwany problem:\n{exc}",
+            )
+            self.status_label.config(text="Stan: błąd wykresu")
+            return
+
+        self.status_label.config(text=f"Stan: narysowano {message}")
 
     def _render_profile(self) -> None:
         if self.state.session is None:
@@ -409,7 +515,6 @@ class DataQualityApp(ttk.Frame):
                 "Najpierw wczytaj plik CSV, aby odświeżyć profil.",
             )
             return
-        # Bez reset_params: zachowaj typ wykresu, ale przebuduj listy kolumn
         self.refresh_controls(reset_params=False)
         self.status_label.config(text="Stan: profil i kontrolki odświeżone")
 
@@ -451,7 +556,6 @@ class DataQualityApp(ttk.Frame):
             self.status_label.config(text="Stan: błąd wczytywania")
             return
 
-        # Nowy zbiór zawsze nadpisuje stan i odświeża kontrolki
         self.state.session = session
         self.state.loaded_path = path
         self.refresh_controls(reset_params=True)
